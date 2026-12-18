@@ -2,96 +2,61 @@ package middleware
 
 import (
 	"context"
+	"net/http"
 
-	"github.com/labstack/echo/v4"
-	"github.com/newrelic/go-agent/v3/newrelic"
 	"github.com/rs/zerolog"
-	"github.com/sriniously/referral-system/internal/logger"
 	"github.com/sriniously/referral-system/internal/server"
 )
 
+type contextKey string
+
 const (
-	UserIDKey   = "user_id"
-	UserRoleKey = "user_role"
-	LoggerKey   = "logger"
+	UserIDKey      contextKey = "user_id"
+	UserRoleKey    contextKey = "user_role"
+	LoggerKey      contextKey = "logger"
+	PermissionsKey contextKey = "permissions"
 )
 
-type ContextEnhancer struct {
-	server *server.Server
-}
+type ContextEnhancer struct{ server *server.Server }
 
-func NewContextEnhancer(s *server.Server) *ContextEnhancer {
-	return &ContextEnhancer{server: s}
-}
+func NewContextEnhancer(s *server.Server) *ContextEnhancer { return &ContextEnhancer{server: s} }
 
-func (ce *ContextEnhancer) EnhanceContext() echo.MiddlewareFunc {
-	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			// Extract request ID
-			requestID := GetRequestID(c)
-
-			// Create enhanced logger with request context
-			contextLogger := ce.server.Logger.With().
-				Str("request_id", requestID).
-				Str("method", c.Request().Method).
-				Str("path", c.Path()).
-				Str("ip", c.RealIP()).
-				Logger()
-
-			// Add trace context if available
-			if txn := newrelic.FromContext(c.Request().Context()); txn != nil {
-				contextLogger = logger.WithTraceContext(contextLogger, txn)
+func (ce *ContextEnhancer) EnhanceHTTPContext() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requestLogger := ce.server.Logger.With().
+				Str("request_id", GetRequestID(r)).
+				Str("method", r.Method).
+				Str("path", r.URL.Path).
+				Str("ip", r.RemoteAddr)
+			if userID := GetUserID(r); userID != "" {
+				requestLogger = requestLogger.Str("user_id", userID)
 			}
-
-			// Extract user information from JWT token or session
-			if userID := ce.extractUserID(c); userID != "" {
-				contextLogger = contextLogger.With().Str("user_id", userID).Logger()
+			if role, ok := r.Context().Value(UserRoleKey).(string); ok && role != "" {
+				requestLogger = requestLogger.Str("user_role", role)
 			}
-
-			if userRole := ce.extractUserRole(c); userRole != "" {
-				contextLogger = contextLogger.With().Str("user_role", userRole).Logger()
-			}
-
-			// Store the enhanced logger in context
-			c.Set(LoggerKey, &contextLogger)
-
-			// Create a new context with the logger
-			ctx := context.WithValue(c.Request().Context(), LoggerKey, &contextLogger)
-			c.SetRequest(c.Request().WithContext(ctx))
-
-			return next(c)
-		}
+			logger := requestLogger.Logger()
+			ctx := context.WithValue(r.Context(), LoggerKey, &logger)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
 	}
 }
 
-func (ce *ContextEnhancer) extractUserID(c echo.Context) string {
-	// Check if user_id was already set by auth middleware (Clerk)
-	if userID, ok := c.Get("user_id").(string); ok && userID != "" {
-		return userID
-	}
-	return ""
-}
-
-func (ce *ContextEnhancer) extractUserRole(c echo.Context) string {
-	// Check if user_role was set by auth middleware (Clerk)
-	if userRole, ok := c.Get("user_role").(string); ok && userRole != "" {
-		return userRole
-	}
-	return ""
-}
-
-func GetUserID(c echo.Context) string {
-	if userID, ok := c.Get(UserIDKey).(string); ok {
-		return userID
-	}
-	return ""
-}
-
-func GetLogger(c echo.Context) *zerolog.Logger {
-	if logger, ok := c.Get(LoggerKey).(*zerolog.Logger); ok {
+func GetHTTPLogger(r *http.Request) *zerolog.Logger {
+	if logger, ok := r.Context().Value(LoggerKey).(*zerolog.Logger); ok && logger != nil {
 		return logger
 	}
-	// Fallback to a basic logger if not found
 	logger := zerolog.Nop()
 	return &logger
+}
+
+func GetUserID(r *http.Request) string {
+	userID, _ := r.Context().Value(UserIDKey).(string)
+	return userID
+}
+
+func withUserIdentity(r *http.Request, userID, role string) *http.Request {
+	ctx := context.WithValue(r.Context(), UserIDKey, userID)
+	ctx = context.WithValue(ctx, UserRoleKey, role)
+	return r.WithContext(ctx)
 }

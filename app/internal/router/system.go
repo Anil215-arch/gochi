@@ -1,15 +1,16 @@
 package router
 
 import (
-	"github.com/sriniously/referral-system/internal/handler"
+	"net/http"
 
-	"github.com/labstack/echo/v4"
+	"github.com/go-chi/chi/v5"
+	"github.com/sriniously/referral-system/internal/handler"
 )
 
-func registerSystemRoutes(r *echo.Echo, h *handler.Handlers) {
-	r.GET("/status", h.Health.CheckHealth)
+func registerSystemRoutes(r chi.Router, h *handler.Handlers) {
+	r.Get("/status", h.Health.CheckHealth)
 
-	r.Static("/static", "static")
+	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
 
-	r.GET("/docs", h.OpenAPI.ServeOpenAPIUI)
+	r.Get("/docs", h.OpenAPI.ServeOpenAPIUI)
 }

@@ -1,74 +1,62 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/clerk/clerk-sdk-go/v2"
 	clerkhttp "github.com/clerk/clerk-sdk-go/v2/http"
-	"github.com/labstack/echo/v4"
 	"github.com/sriniously/referral-system/internal/errs"
 	"github.com/sriniously/referral-system/internal/server"
 )
 
-type AuthMiddleware struct {
-	server *server.Server
-}
+type AuthMiddleware struct{ server *server.Server }
 
-func NewAuthMiddleware(s *server.Server) *AuthMiddleware {
-	return &AuthMiddleware{
-		server: s,
-	}
-}
+func NewAuthMiddleware(s *server.Server) *AuthMiddleware { return &AuthMiddleware{server: s} }
 
-func (auth *AuthMiddleware) RequireAuth(next echo.HandlerFunc) echo.HandlerFunc {
-	return echo.WrapMiddleware(
-		clerkhttp.WithHeaderAuthorization(
-			clerkhttp.AuthorizationFailureHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				start := time.Now()
+func (auth *AuthMiddleware) RequireAuth(next http.Handler) http.Handler {
+	failureHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeAuthError(w, errs.NewUnauthorizedError("Unauthorized", false))
+		auth.server.Logger.Warn().
+			Str("function", "RequireAuth").
+			Str("request_id", GetRequestID(r)).
+			Msg("request authentication failed")
+	})
 
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
+	clerkMiddleware := clerkhttp.WithHeaderAuthorization(
+		clerkhttp.AuthorizationFailureHandler(failureHandler),
+	)
 
-				response := map[string]string{
-					"code":     "UNAUTHORIZED",
-					"message":  "Unauthorized",
-					"override": "false",
-					"status":   "401",
-				}
-
-				if err := json.NewEncoder(w).Encode(response); err != nil {
-					auth.server.Logger.Error().Err(err).Str("function", "RequireAuth").Dur(
-						"duration", time.Since(start)).Msg("failed to write JSON response")
-				} else {
-					auth.server.Logger.Error().Str("function", "RequireAuth").Dur("duration", time.Since(start)).Msg(
-						"could not get session claims from context")
-				}
-			}))))(func(c echo.Context) error {
-		start := time.Now()
-		claims, ok := clerk.SessionClaimsFromContext(c.Request().Context())
-
+	return clerkMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		claims, ok := clerk.SessionClaimsFromContext(r.Context())
 		if !ok {
-			auth.server.Logger.Error().
+			writeAuthError(w, errs.NewUnauthorizedError("Unauthorized", false))
+			auth.server.Logger.Warn().
 				Str("function", "RequireAuth").
-				Str("request_id", GetRequestID(c)).
-				Dur("duration", time.Since(start)).
+				Str("request_id", GetRequestID(r)).
+				Dur("duration", time.Since(started)).
 				Msg("could not get session claims from context")
-			return errs.NewUnauthorizedError("Unauthorized", false)
+			return
 		}
 
-		c.Set("user_id", claims.Subject)
-		c.Set("user_role", claims.ActiveOrganizationRole)
-		c.Set("permissions", claims.Claims.ActiveOrganizationPermissions)
-
+		ctxRequest := withUserIdentity(r, claims.Subject, claims.ActiveOrganizationRole)
+		ctx := context.WithValue(ctxRequest.Context(), PermissionsKey, claims.Claims.ActiveOrganizationPermissions)
+		ctxRequest = ctxRequest.WithContext(ctx)
+		next.ServeHTTP(w, ctxRequest)
 		auth.server.Logger.Info().
 			Str("function", "RequireAuth").
 			Str("user_id", claims.Subject).
-			Str("request_id", GetRequestID(c)).
-			Dur("duration", time.Since(start)).
+			Str("request_id", GetRequestID(r)).
+			Dur("duration", time.Since(started)).
 			Msg("user authenticated successfully")
+	}))
+}
 
-		return next(c)
-	})
+func writeAuthError(w http.ResponseWriter, err *errs.HTTPError) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(err.Status)
+	_ = json.NewEncoder(w).Encode(err)
 }

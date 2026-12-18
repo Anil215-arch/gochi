@@ -1,13 +1,11 @@
 package handler
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 
 	"github.com/sriniously/referral-system/internal/server"
 
-	"github.com/labstack/echo/v4"
 )
 
 type OpenAPIHandler struct {
@@ -20,19 +18,18 @@ func NewOpenAPIHandler(s *server.Server) *OpenAPIHandler {
 	}
 }
 
-func (h *OpenAPIHandler) ServeOpenAPIUI(c echo.Context) error {
+func (h *OpenAPIHandler) ServeOpenAPIUI(w http.ResponseWriter, r *http.Request) {
 	templateBytes, err := os.ReadFile("static/openapi.html")
-	c.Response().Header().Set("Cache-Control", "no-cache")
 	if err != nil {
-		return fmt.Errorf("failed to read OpenAPI UI template: %w", err)
+		h.server.Logger.Error().Err(err).Msg("failed to read OpenAPI UI template")
+		http.Error(w, "Unable to load API documentation", http.StatusInternalServerError)
+		return
 	}
 
-	templateString := string(templateBytes)
-
-	err = c.HTML(http.StatusOK, templateString)
-	if err != nil {
-		return fmt.Errorf("failed to write HTML response: %w", err)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(templateBytes); err != nil {
+		h.server.Logger.Error().Err(err).Msg("failed to write OpenAPI UI response")
 	}
-
-	return nil
 }

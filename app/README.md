@@ -1,6 +1,6 @@
 # Go Referral System Backend
 
-A production-ready Go backend service built with Echo framework, featuring clean architecture, comprehensive middleware, and modern DevOps practices.
+A Go backend service built on the standard `net/http` package and chi router, with clean architecture and production-oriented middleware.
 
 ## Architecture Overview
 
@@ -27,7 +27,7 @@ app/
 ## Features
 
 ### Core Framework
-- **Echo v4**: High-performance, minimalist web framework
+- **chi v5**: Lightweight router built on standard `net/http` handlers
 - **Clean Architecture**: Handlers → Services → Repositories → Models
 - **Dependency Injection**: Constructor-based DI for testability
 
@@ -45,18 +45,9 @@ app/
 - **Security Headers**: XSS, CSRF, and clickjacking protection
 
 ### Observability
-- **New Relic APM**: Application performance monitoring
 - **Structured Logging**: JSON logs with Zerolog
-- **Request Tracing**: Distributed tracing support
 - **Health Checks**: Readiness and liveness endpoints
 - **Custom Metrics**: Business-specific monitoring
-
-### Background Jobs
-- **Asynq**: Redis-based distributed task queue
-- **Priority Queues**: Critical, default, and low priority
-- **Job Scheduling**: Cron-like task scheduling
-- **Retry Logic**: Exponential backoff for failed jobs
-- **Job Monitoring**: Real-time job status tracking
 
 ### Email Service
 - **Resend Integration**: Reliable email delivery
@@ -74,7 +65,6 @@ app/
 ### Prerequisites
 - Go 1.24+
 - PostgreSQL 16+
-- Redis 8+
 - Task (taskfile.dev)
 
 ### Installation
@@ -205,7 +195,6 @@ Log levels:
 - Query optimization with EXPLAIN ANALYZE
 
 ### Caching
-- Redis for session storage
 - In-memory caching for hot data
 - HTTP caching headers
 
