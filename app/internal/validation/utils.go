@@ -1,13 +1,14 @@
 package validation
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"reflect"
 	"regexp"
 	"strings"
 
 	"github.com/go-playground/validator/v10"
-	"github.com/labstack/echo/v4"
 	"github.com/sriniously/referral-system/internal/errs"
 )
 
@@ -26,10 +27,9 @@ func (c CustomValidationErrors) Error() string {
 	return "Validation failed"
 }
 
-func BindAndValidate(c echo.Context, payload Validatable) error {
-	if err := c.Bind(payload); err != nil {
-		message := strings.Split(strings.Split(err.Error(), ",")[1], "message=")[1]
-		return errs.NewBadRequestError(message, false, nil, nil, nil)
+func BindAndValidate(r *http.Request, payload Validatable) error {
+	if err := json.NewDecoder(r.Body).Decode(payload); err != nil {
+		return errs.NewBadRequestError("Invalid JSON request body", false, nil, nil, nil)
 	}
 
 	if msg, fieldErrors := validateStruct(payload); fieldErrors != nil {

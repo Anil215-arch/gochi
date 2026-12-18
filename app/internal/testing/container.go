@@ -80,7 +80,7 @@ func SetupTestDB(t *testing.T) (*TestDB, func()) {
 			Env: "test",
 		},
 		Server: config.ServerConfig{
-			Port:               "8000",
+			Port:               "8002",
 			ReadTimeout:        30,
 			WriteTimeout:       30,
 			IdleTimeout:        30,
@@ -88,9 +88,6 @@ func SetupTestDB(t *testing.T) (*TestDB, func()) {
 		},
 		Integration: config.IntegrationConfig{
 			ResendAPIKey: "test-key",
-		},
-		Redis: config.RedisConfig{
-			Address: "localhost:6379",
 		},
 		Auth: config.AuthConfig{
 			SecretKey: "test-secret",
@@ -105,7 +102,7 @@ func SetupTestDB(t *testing.T) (*TestDB, func()) {
 		// Sleep before first attempt too to give PostgreSQL time to initialize
 		time.Sleep(2 * time.Second)
 
-		db, lastErr = database.New(cfg, &logger, nil)
+		db, lastErr = database.New(cfg, &logger)
 		if lastErr == nil {
 			// Try a ping to verify the connection
 			if err := db.Pool.Ping(ctx); err == nil {
